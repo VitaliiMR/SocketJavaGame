@@ -1,10 +1,11 @@
-# "Guess the Flag" (GAFS) Game
+# "Guess the Flag Shenanigans" (GAFS) Game
 Rules:
 
 Rounds:
+
 Each round begins with a 5-second countdown to get ready.
 Two players take turns guessing random flags.
-Each round consists of two turns—one for you and one for your opponent. You have 30 seconds for each turn. Enter the name of the flag in the designated field. If both players provide the correct answer, no points are awarded, and a new round begins.
+Each round consists of two turns — one for you and one for your opponent. You have 30 seconds for each turn. Enter the name of the flag in the designated field. If both players provide the correct answer, no points are awarded, and a new round begins.
 Every 10 seconds, an additional letter from the flag's name is revealed.
 Each player has 5 attempts to enter an answer (the attempt counter resets at the start of every new round).
 
