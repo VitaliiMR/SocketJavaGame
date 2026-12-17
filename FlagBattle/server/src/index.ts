@@ -3,6 +3,7 @@ import express from "express";
 import { createServer } from "http";
 import { Server } from "socket.io";
 import cors from "cors";
+import { getRandomCountry } from "./game/countries.js";
 
 import type { Player, Room } from "./game/GameTypes.js";
 
@@ -37,11 +38,54 @@ const generateRoomCode = (): string => {
 
 // Send current room state to both players
 const updateRoom = (room: Room): void => {
-    io.to(room.code).emit("room-updated", room);
+    room.players.forEach((player) => {
+
+        const ownState = room.game.playerStates.find(
+            state => state.playerId === player.id
+        );
+
+        const safeRoom = {
+            ...room,
+            game: {
+                ...room.game,
+                playerStates: ownState ? [ownState] : []
+            }
+        };
+
+        io.to(player.id).emit("room-updated", safeRoom);
+    });
 };
 
 // Start the round countdown
+const assignCountries = (room: Room): void => {
+    const firstCountry = getRandomCountry();
+    const secondCountry = getRandomCountry(firstCountry);
+
+    room.game.playerStates = [
+        {
+            playerId: room.players[0].id,
+            country: firstCountry,
+            attempts: 0,
+            correct: false,
+            revealedLetters: 0
+        },
+        {
+            playerId: room.players[1].id,
+            country: secondCountry,
+            attempts: 0,
+            correct: false,
+            revealedLetters: 0
+        }
+    ];
+
+    console.log("New countries assigned:");
+    console.log(room.players[0].name, firstCountry);
+    console.log(room.players[1].name, secondCountry);
+};
+
 const startCountdown = (room: Room): void => {
+    assignCountries(room);
+
     room.game.phase = "countdown";
     room.game.remainingSeconds = 5;
     room.game.activePlayerId = null;
@@ -144,17 +188,21 @@ io.on("connection", (socket) => {
         };
 
         const room: Room = {
-            code: roomCode,
-            hostId: socket.id,
-            players: [player],
-            game: {
-                phase: "waiting",
-                round: 1,
-                turnIndex: 0,
-                activePlayerId: null,
-                remainingSeconds: 0
-            }
-        };
+    code: roomCode,
+    hostId: socket.id,
+    players: [player],
+    game: {
+        phase: "waiting",
+        round: 1,
+        turnIndex: 0,
+        activePlayerId: null,
+        remainingSeconds: 0,
+        scores: {
+            [socket.id]: 0
+        },
+        playerStates: []
+    }
+};
 
         rooms.set(roomCode, room);
         socket.join(roomCode);
@@ -194,6 +242,7 @@ io.on("connection", (socket) => {
         };
 
         room.players.push(player);
+        room.game.scores[socket.id] = 0;
         socket.join(roomCode);
 
         console.log(player.name, "joined room:", roomCode);
@@ -232,6 +281,82 @@ io.on("connection", (socket) => {
         startGameTimer(room);
 
         console.log("Game started:", roomCode);
+    });
+
+
+    // SUBMIT GUESS
+    socket.on("submit-guess", (guess: string) => {
+
+        console.log("----- GUESS DEBUG -----");
+        console.log("Socket ID:", socket.id);
+
+        const room = Array.from(rooms.values()).find(
+            room => room.players.some(player => player.id === socket.id)
+        );
+
+        if (!room) return;
+
+        if (room.game.phase !== "playing") return;
+
+        if (room.game.activePlayerId !== socket.id) {
+            console.log("Rejected: Not this player's turn");
+            console.log("Active player:", room.game.activePlayerId);
+            return;
+        }
+
+        const playerState = room.game.playerStates.find(
+            state => state.playerId === socket.id
+        );
+
+        if (!playerState || playerState.correct) {
+            console.log("Rejected: Player state missing or already correct");
+            console.log("Player state:", playerState);
+            return;
+        }
+
+        const cleanGuess = guess.trim().toLowerCase();
+        const correctAnswer = playerState.country.trim().toLowerCase();
+
+        console.log("Guess received:", cleanGuess);
+        console.log("Correct answer:", correctAnswer);
+
+        if (cleanGuess === correctAnswer) {
+
+            playerState.correct = true;
+
+            room.game.scores[socket.id] =
+                (room.game.scores[socket.id] ?? 0) + 1;
+
+            socket.emit("guess-feedback", {
+                correct: true,
+                message: "Correct! You earned 1 point!"
+            });
+
+            console.log(
+                `${socket.id} guessed ${playerState.country} correctly!`
+            );
+
+            advanceGame(room);
+            return;
+        }
+
+        playerState.attempts++;
+
+        socket.emit("guess-feedback", {
+            correct: false,
+            message: "Incorrect! Try again."
+        });
+
+        console.log(
+            `${socket.id} incorrect guess: ${guess} (${playerState.attempts}/5)`
+        );
+
+        if (playerState.attempts >= 5) {
+            advanceGame(room);
+            return;
+        }
+
+        updateRoom(room);
     });
 
     // DISCONNECT

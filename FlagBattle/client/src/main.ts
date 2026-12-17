@@ -7,12 +7,22 @@ interface Player {
     name: string;
 }
 
+interface PlayerRoundState {
+    playerId: string;
+    country: string;
+    attempts: number;
+    correct: boolean;
+    revealedLetters: number;
+}
+
 interface GameState {
-    phase: "waiting" | "countdown" | "playing";
+    phase: "waiting" | "countdown" | "playing" | "finished";
     round: number;
     turnIndex: number;
     activePlayerId: string | null;
     remainingSeconds: number;
+    scores: Record<string, number>;
+    playerStates: PlayerRoundState[];
 }
 
 interface Room {
@@ -114,6 +124,33 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
                     Waiting for game...
                 </p>
 
+                <div id="guess-panel" class="guess-panel" hidden>
+
+    <h3>Guess the country!</h3>
+
+    <div id="country-hint" class="country-hint">
+        _ _ _ _ _
+    </div>
+
+    <p id="attempts-counter">Attempts: 0 / 5</p>
+
+    <div class="guess-controls">
+        <input
+            id="guess-input"
+            type="text"
+            placeholder="Enter country name..."
+            autocomplete="off"
+        >
+
+        <button id="submit-guess" class="primary-button">
+            GUESS
+        </button>
+    </div>
+
+    <p id="guess-feedback"></p>
+
+</div>
+
                 <div class="scoreboard" id="scoreboard"></div>
 
             </section>
@@ -132,6 +169,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
 `;
 
 // Get HTML elements
+
 const playerNameInput =
     document.querySelector<HTMLInputElement>("#player-name")!;
 
@@ -186,6 +224,24 @@ const connectionStatus =
 const connectionIndicator =
     document.querySelector<HTMLElement>("#connection-indicator")!;
 
+const guessPanel =
+    document.querySelector<HTMLElement>("#guess-panel")!;
+
+const guessInput =
+    document.querySelector<HTMLInputElement>("#guess-input")!;
+
+const submitGuessButton =
+    document.querySelector<HTMLButtonElement>("#submit-guess")!;
+
+const countryHint =
+    document.querySelector<HTMLElement>("#country-hint")!;
+
+const attemptsCounter =
+    document.querySelector<HTMLElement>("#attempts-counter")!;
+
+const guessFeedback =
+    document.querySelector<HTMLElement>("#guess-feedback")!;
+
 // Current room
 let currentRoom: Room | null = null;
 
@@ -237,7 +293,7 @@ const renderScoreboard = (room: Room): void => {
 
     scoreboard.innerHTML = "";
 
-    room.players.forEach((player, index) => {
+    room.players.forEach((player) => {
 
         const card = document.createElement("div");
         card.className = "score-card";
@@ -246,7 +302,7 @@ const renderScoreboard = (room: Room): void => {
         name.textContent = player.name;
 
         const score = document.createElement("span");
-        score.textContent = "0";
+        score.textContent = String(room.game.scores[player.id] ?? 0);
 
         card.append(name, score);
 
@@ -259,6 +315,35 @@ const renderScoreboard = (room: Room): void => {
 };
 
 // Render game
+const renderGuessPanel = (room: Room): void => {
+    const isMyTurn = room.game.activePlayerId === socket.id;
+
+    const myState = room.game.playerStates.find(
+        state => state.playerId === socket.id
+    );
+
+    guessPanel.hidden = !isMyTurn || !myState || myState.correct;
+
+    if (!myState) return;
+
+    const hint = myState.country
+        .split("")
+        .map((letter, index) => {
+            if (letter === " ") return " ";
+
+            return index < myState.revealedLetters
+                ? letter
+                : "_";
+        })
+        .join(" ");
+
+    countryHint.textContent = hint;
+    attemptsCounter.textContent = `Attempts: ${myState.attempts} / 5`;
+
+    submitGuessButton.disabled = !isMyTurn || myState.correct;
+    guessInput.disabled = !isMyTurn || myState.correct;
+};
+
 const renderGame = (room: Room): void => {
 
     const game = room.game;
@@ -302,6 +387,7 @@ const renderGame = (room: Room): void => {
     }
 
     renderScoreboard(room);
+    renderGuessPanel(room);
 };
 
 // Render entire room
@@ -382,6 +468,33 @@ document.querySelector("#join-room")!
     });
 
 // START GAME
+const submitGuess = (): void => {
+    if (!currentRoom) return;
+
+    if (currentRoom.game.activePlayerId !== socket.id) {
+        return;
+    }
+
+    const guess = guessInput.value.trim();
+
+    if (!guess) {
+        guessFeedback.textContent = "Enter a country name!";
+        return;
+    }
+
+    socket.emit("submit-guess", guess);
+
+    guessInput.value = "";
+};
+
+submitGuessButton.addEventListener("click", submitGuess);
+
+guessInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+        submitGuess();
+    }
+});
+
 startButton.addEventListener("click", () => {
 
     if (!currentRoom) return;
@@ -432,3 +545,11 @@ socket.on("disconnect", () => {
 
 // Initial connection status
 updateConnectionStatus(socket.connected);
+
+socket.on("guess-feedback", (result: {
+    correct: boolean;
+    message: string;
+}) => {
+    guessFeedback.textContent = result.message;
+    guessFeedback.style.color = result.correct ? "#4ade80" : "#f87171";
+});

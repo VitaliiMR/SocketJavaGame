@@ -1,10 +1,17 @@
-
 export interface Player {
     id: string;
     name: string;
 }
 
-export type GamePhase = "waiting" | "countdown" | "playing";
+export type GamePhase = "waiting" | "countdown" | "playing" | "finished";
+
+export interface PlayerRoundState {
+    playerId: string;
+    country: string;
+    attempts: number;
+    correct: boolean;
+    revealedLetters: number;
+}
 
 export interface GameState {
     phase: GamePhase;
@@ -12,6 +19,12 @@ export interface GameState {
     turnIndex: number;
     activePlayerId: string | null;
     remainingSeconds: number;
+
+    // Scores persist throughout the match.
+    scores: Record<string, number>;
+
+    // Each player gets their own country during the round.
+    playerStates: PlayerRoundState[];
 }
 
 export interface Room {
