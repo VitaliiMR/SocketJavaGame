@@ -57,9 +57,11 @@ const updateRoom = (room: Room): void => {
 };
 
 // Start the round countdown
+
+
 const assignCountries = (room: Room): void => {
     const firstCountry = getRandomCountry();
-    const secondCountry = getRandomCountry(firstCountry);
+    const secondCountry = getRandomCountry(firstCountry.name);
 
     room.game.playerStates = [
         {
@@ -78,10 +80,14 @@ const assignCountries = (room: Room): void => {
         }
     ];
 
-    console.log("New countries assigned:");
     console.log(room.players[0].name, firstCountry);
     console.log(room.players[1].name, secondCountry);
 };
+
+
+
+    console.log("New countries assigned:");
+
 
 const startCountdown = (room: Room): void => {
     assignCountries(room);
@@ -315,7 +321,7 @@ io.on("connection", (socket) => {
         }
 
         const cleanGuess = guess.trim().toLowerCase();
-        const correctAnswer = playerState.country.trim().toLowerCase();
+        const correctAnswer = playerState.country.name.trim().toLowerCase();
 
         console.log("Guess received:", cleanGuess);
         console.log("Correct answer:", correctAnswer);

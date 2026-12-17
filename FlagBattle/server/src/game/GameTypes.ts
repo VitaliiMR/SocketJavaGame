@@ -7,7 +7,10 @@ export type GamePhase = "waiting" | "countdown" | "playing" | "finished";
 
 export interface PlayerRoundState {
     playerId: string;
-    country: string;
+    country: {
+    name: string;
+    code: string;
+};
     attempts: number;
     correct: boolean;
     revealedLetters: number;

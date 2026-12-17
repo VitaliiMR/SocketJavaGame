@@ -125,6 +125,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
                 </p>
 
                 <div id="guess-panel" class="guess-panel" hidden>
+                <img id="flag-image" alt="Guess the country flag">
 
     <h3>Guess the country!</h3>
 
@@ -326,8 +327,8 @@ const renderGuessPanel = (room: Room): void => {
 
     if (!myState) return;
 
-    const hint = myState.country
-        .split("")
+    const hint = myState.country.name
+    .split("")
         .map((letter, index) => {
             if (letter === " ") return " ";
 
