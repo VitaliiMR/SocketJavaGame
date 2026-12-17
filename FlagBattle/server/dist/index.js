@@ -100,16 +100,31 @@ const startGameTimer = (room) => {
             return;
         }
         currentRoom.game.remainingSeconds--;
-        if (currentRoom.game.remainingSeconds <= 0) {
-            if (currentRoom.game.phase === "countdown") {
-                // Countdown finished: Player 1 starts
-                currentRoom.game.phase = "playing";
-                currentRoom.game.turnIndex = 0;
-                currentRoom.game.activePlayerId =
-                    currentRoom.players[0].id;
-                currentRoom.game.remainingSeconds = 30;
+        // COUNTDOWN FINISHED
+        if (currentRoom.game.remainingSeconds <= 0 &&
+            currentRoom.game.phase === "countdown") {
+            currentRoom.game.phase = "playing";
+            currentRoom.game.turnIndex = 0;
+            currentRoom.game.activePlayerId =
+                currentRoom.players[0].id;
+            currentRoom.game.remainingSeconds = 30;
+        }
+        // GAME HINTS
+        else if (currentRoom.game.phase === "playing") {
+            const activePlayerState = currentRoom.game.playerStates.find(state => state.playerId === currentRoom.game.activePlayerId);
+            if (activePlayerState) {
+                const elapsedSeconds = 30 - currentRoom.game.remainingSeconds;
+                if (elapsedSeconds === 10) {
+                    activePlayerState.revealedLetters = 1;
+                    console.log("First hint revealed!");
+                }
+                if (elapsedSeconds === 20) {
+                    activePlayerState.revealedLetters = 2;
+                    console.log("Second hint revealed!");
+                }
             }
-            else if (currentRoom.game.phase === "playing") {
+            // TURN FINISHED
+            if (currentRoom.game.remainingSeconds <= 0) {
                 advanceGame(currentRoom);
             }
         }

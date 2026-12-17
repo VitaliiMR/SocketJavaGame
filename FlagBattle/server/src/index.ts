@@ -124,6 +124,7 @@ const advanceGame = (room: Room): void => {
 };
 
 // Start the synchronized game timer
+
 const startGameTimer = (room: Room): void => {
 
     const existingTimer = roomTimers.get(room.code);
@@ -144,20 +145,48 @@ const startGameTimer = (room: Room): void => {
 
         currentRoom.game.remainingSeconds--;
 
-        if (currentRoom.game.remainingSeconds <= 0) {
+        // COUNTDOWN FINISHED
+        if (
+            currentRoom.game.remainingSeconds <= 0 &&
+            currentRoom.game.phase === "countdown"
+        ) {
 
-            if (currentRoom.game.phase === "countdown") {
+            currentRoom.game.phase = "playing";
+            currentRoom.game.turnIndex = 0;
+            currentRoom.game.activePlayerId =
+                currentRoom.players[0].id;
 
-                // Countdown finished: Player 1 starts
-                currentRoom.game.phase = "playing";
-                currentRoom.game.turnIndex = 0;
-                currentRoom.game.activePlayerId =
-                    currentRoom.players[0].id;
+            currentRoom.game.remainingSeconds = 30;
 
-                currentRoom.game.remainingSeconds = 30;
+        }
 
-            } else if (currentRoom.game.phase === "playing") {
+        // GAME HINTS
+        else if (currentRoom.game.phase === "playing") {
 
+            const activePlayerState =
+                currentRoom.game.playerStates.find(
+                    state =>
+                        state.playerId === currentRoom.game.activePlayerId
+                );
+
+            if (activePlayerState) {
+
+                const elapsedSeconds =
+                    30 - currentRoom.game.remainingSeconds;
+
+                if (elapsedSeconds === 10) {
+                    activePlayerState.revealedLetters = 1;
+                    console.log("First hint revealed!");
+                }
+
+                if (elapsedSeconds === 20) {
+                    activePlayerState.revealedLetters = 2;
+                    console.log("Second hint revealed!");
+                }
+            }
+
+            // TURN FINISHED
+            if (currentRoom.game.remainingSeconds <= 0) {
                 advanceGame(currentRoom);
             }
         }
@@ -168,6 +197,7 @@ const startGameTimer = (room: Room): void => {
 
     roomTimers.set(room.code, timer);
 };
+
 
 // HTTP test route
 app.get("/", (_req, res) => {

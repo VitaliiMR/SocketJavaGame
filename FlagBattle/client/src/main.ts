@@ -9,7 +9,10 @@ interface Player {
 
 interface PlayerRoundState {
     playerId: string;
-    country: string;
+    country: {
+        name: string;
+        code: string;
+    };
     attempts: number;
     correct: boolean;
     revealedLetters: number;
@@ -125,32 +128,36 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
                 </p>
 
                 <div id="guess-panel" class="guess-panel" hidden>
-                <img id="flag-image" alt="Guess the country flag">
 
-    <h3>Guess the country!</h3>
+                    <img
+                        id="flag-image"
+                        alt="Guess the country flag"
+                    >
 
-    <div id="country-hint" class="country-hint">
-        _ _ _ _ _
-    </div>
+                    <h3>Guess the country!</h3>
 
-    <p id="attempts-counter">Attempts: 0 / 5</p>
+                    <div id="country-hint" class="country-hint">
+                        _ _ _ _ _
+                    </div>
 
-    <div class="guess-controls">
-        <input
-            id="guess-input"
-            type="text"
-            placeholder="Enter country name..."
-            autocomplete="off"
-        >
+                    <p id="attempts-counter">Attempts: 0 / 5</p>
 
-        <button id="submit-guess" class="primary-button">
-            GUESS
-        </button>
-    </div>
+                    <div class="guess-controls">
+                        <input
+                            id="guess-input"
+                            type="text"
+                            placeholder="Enter country name..."
+                            autocomplete="off"
+                        >
 
-    <p id="guess-feedback"></p>
+                        <button id="submit-guess" class="primary-button">
+                            GUESS
+                        </button>
+                    </div>
 
-</div>
+                    <p id="guess-feedback"></p>
+
+                </div>
 
                 <div class="scoreboard" id="scoreboard"></div>
 
@@ -243,6 +250,9 @@ const attemptsCounter =
 const guessFeedback =
     document.querySelector<HTMLElement>("#guess-feedback")!;
 
+const flagImage =
+    document.querySelector<HTMLImageElement>("#flag-image")!;
+
 // Current room
 let currentRoom: Room | null = null;
 
@@ -315,8 +325,9 @@ const renderScoreboard = (room: Room): void => {
     });
 };
 
-// Render game
+// Render guess panel and flag
 const renderGuessPanel = (room: Room): void => {
+
     const isMyTurn = room.game.activePlayerId === socket.id;
 
     const myState = room.game.playerStates.find(
@@ -327,9 +338,17 @@ const renderGuessPanel = (room: Room): void => {
 
     if (!myState) return;
 
+    // Display country flag
+    flagImage.src =
+        `https://flagcdn.com/w320/${myState.country.code}.png`;
+
+    flagImage.alt = "Guess this country's flag";
+
+    // Display country hint
     const hint = myState.country.name
-    .split("")
+        .split("")
         .map((letter, index) => {
+
             if (letter === " ") return " ";
 
             return index < myState.revealedLetters
@@ -339,12 +358,16 @@ const renderGuessPanel = (room: Room): void => {
         .join(" ");
 
     countryHint.textContent = hint;
-    attemptsCounter.textContent = `Attempts: ${myState.attempts} / 5`;
+
+    // Display attempts
+    attemptsCounter.textContent =
+        `Attempts: ${myState.attempts} / 5`;
 
     submitGuessButton.disabled = !isMyTurn || myState.correct;
     guessInput.disabled = !isMyTurn || myState.correct;
 };
 
+// Render game
 const renderGame = (room: Room): void => {
 
     const game = room.game;
@@ -367,7 +390,8 @@ const renderGame = (room: Room): void => {
                 : "STARTING...";
 
         gameTimer.textContent = String(game.remainingSeconds);
-        turnDescription.textContent = "The next round is about to begin.";
+        turnDescription.textContent =
+            "The next round is about to begin.";
 
     } else {
 
@@ -384,7 +408,6 @@ const renderGame = (room: Room): void => {
         turnDescription.textContent = isMyTurn
             ? "It's your turn!"
             : "Your opponent is playing.";
-
     }
 
     renderScoreboard(room);
@@ -468,8 +491,9 @@ document.querySelector("#join-room")!
         });
     });
 
-// START GAME
+// SUBMIT GUESS
 const submitGuess = (): void => {
+
     if (!currentRoom) return;
 
     if (currentRoom.game.activePlayerId !== socket.id) {
@@ -496,6 +520,7 @@ guessInput.addEventListener("keydown", (event) => {
     }
 });
 
+// START GAME
 startButton.addEventListener("click", () => {
 
     if (!currentRoom) return;
@@ -547,10 +572,14 @@ socket.on("disconnect", () => {
 // Initial connection status
 updateConnectionStatus(socket.connected);
 
+// GUESS FEEDBACK
 socket.on("guess-feedback", (result: {
     correct: boolean;
     message: string;
 }) => {
+
     guessFeedback.textContent = result.message;
-    guessFeedback.style.color = result.correct ? "#4ade80" : "#f87171";
+
+    guessFeedback.style.color =
+        result.correct ? "#4ade80" : "#f87171";
 });
