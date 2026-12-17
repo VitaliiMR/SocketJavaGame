@@ -4,16 +4,15 @@ import { createServer } from "http";
 import { Server } from "socket.io";
 import cors from "cors";
 
-// Express application
+import type { Player, Room } from "./game/GameTypes.js";
+
 const app = express();
 const httpServer = createServer(app);
 
-// CORS configuration
 app.use(cors({
     origin: "http://localhost:5173"
 }));
 
-// Socket.IO server
 const io = new Server(httpServer, {
     cors: {
         origin: "http://localhost:5173",
@@ -21,26 +20,103 @@ const io = new Server(httpServer, {
     }
 });
 
-// Player type
-interface Player {
-    id: string;
-    name: string;
-}
-
-// Room type
-interface Room {
-    code: string;
-    players: Player[];
-}
-
-// Store all active rooms
+// Store active rooms and their timers
 const rooms = new Map<string, Room>();
 
-// Generate random room code
+const roomTimers = new Map<
+    string,
+    ReturnType<typeof setInterval>
+>();
+
+// Generate unique room codes
 const generateRoomCode = (): string => {
     return Math.random().toString(36)
         .substring(2, 8)
         .toUpperCase();
+};
+
+// Send current room state to both players
+const updateRoom = (room: Room): void => {
+    io.to(room.code).emit("room-updated", room);
+};
+
+// Start the round countdown
+const startCountdown = (room: Room): void => {
+    room.game.phase = "countdown";
+    room.game.remainingSeconds = 5;
+    room.game.activePlayerId = null;
+
+    updateRoom(room);
+};
+
+// Advance to the next turn or round
+const advanceGame = (room: Room): void => {
+
+    if (room.game.turnIndex === 0) {
+
+        // Player 2 gets their turn
+        room.game.turnIndex = 1;
+        room.game.activePlayerId = room.players[1].id;
+        room.game.remainingSeconds = 30;
+
+    } else {
+
+        // Both players have completed their turns
+        room.game.round++;
+        room.game.turnIndex = 0;
+
+        startCountdown(room);
+        return;
+    }
+
+    room.game.phase = "playing";
+    updateRoom(room);
+};
+
+// Start the synchronized game timer
+const startGameTimer = (room: Room): void => {
+
+    const existingTimer = roomTimers.get(room.code);
+
+    if (existingTimer) {
+        clearInterval(existingTimer);
+    }
+
+    const timer = setInterval(() => {
+
+        const currentRoom = rooms.get(room.code);
+
+        if (!currentRoom) {
+            clearInterval(timer);
+            roomTimers.delete(room.code);
+            return;
+        }
+
+        currentRoom.game.remainingSeconds--;
+
+        if (currentRoom.game.remainingSeconds <= 0) {
+
+            if (currentRoom.game.phase === "countdown") {
+
+                // Countdown finished: Player 1 starts
+                currentRoom.game.phase = "playing";
+                currentRoom.game.turnIndex = 0;
+                currentRoom.game.activePlayerId =
+                    currentRoom.players[0].id;
+
+                currentRoom.game.remainingSeconds = 30;
+
+            } else if (currentRoom.game.phase === "playing") {
+
+                advanceGame(currentRoom);
+            }
+        }
+
+        updateRoom(currentRoom);
+
+    }, 1000);
+
+    roomTimers.set(room.code, timer);
 };
 
 // HTTP test route
@@ -62,18 +138,25 @@ io.on("connection", (socket) => {
             roomCode = generateRoomCode();
         }
 
+        const player: Player = {
+            id: socket.id,
+            name: playerName.trim().slice(0, 20) || "Player 1"
+        };
+
         const room: Room = {
             code: roomCode,
-            players: [
-                {
-                    id: socket.id,
-                    name: playerName.trim().slice(0, 20) || "Player 1"
-                }
-            ]
+            hostId: socket.id,
+            players: [player],
+            game: {
+                phase: "waiting",
+                round: 1,
+                turnIndex: 0,
+                activePlayerId: null,
+                remainingSeconds: 0
+            }
         };
 
         rooms.set(roomCode, room);
-
         socket.join(roomCode);
 
         console.log("Room created:", roomCode);
@@ -100,22 +183,58 @@ io.on("connection", (socket) => {
             return;
         }
 
+        if (room.game.phase !== "waiting") {
+            socket.emit("room-error", "Game has already started!");
+            return;
+        }
+
         const player: Player = {
             id: socket.id,
             name: data.playerName.trim().slice(0, 20) || "Player 2"
         };
 
         room.players.push(player);
-
         socket.join(roomCode);
 
         console.log(player.name, "joined room:", roomCode);
 
-        // Update both players
-        io.to(roomCode).emit("room-updated", room);
+        updateRoom(room);
     });
 
-    // PLAYER DISCONNECTS
+    // START GAME
+    socket.on("start-game", (roomCode: string) => {
+
+        const room = rooms.get(roomCode);
+
+        if (!room) {
+            socket.emit("room-error", "Room does not exist!");
+            return;
+        }
+
+        if (socket.id !== room.hostId) {
+            socket.emit("room-error", "Only the host can start the game!");
+            return;
+        }
+
+        if (room.players.length !== 2) {
+            socket.emit("room-error", "You need two players to start!");
+            return;
+        }
+
+        if (room.game.phase !== "waiting") {
+            return;
+        }
+
+        room.game.round = 1;
+        room.game.turnIndex = 0;
+
+        startCountdown(room);
+        startGameTimer(room);
+
+        console.log("Game started:", roomCode);
+    });
+
+    // DISCONNECT
     socket.on("disconnect", () => {
 
         console.log("Player disconnected:", socket.id);
@@ -126,21 +245,37 @@ io.on("connection", (socket) => {
                 player => player.id === socket.id
             );
 
-            if (playerIndex !== -1) {
+            if (playerIndex === -1) continue;
 
-                room.players.splice(playerIndex, 1);
+            room.players.splice(playerIndex, 1);
 
-                if (room.players.length === 0) {
-                    rooms.delete(roomCode);
-                } else {
-                    io.to(roomCode).emit("room-updated", room);
-                }
+            const timer = roomTimers.get(roomCode);
+
+            if (timer) {
+                clearInterval(timer);
+                roomTimers.delete(roomCode);
+            }
+
+            if (room.players.length === 0) {
+
+                rooms.delete(roomCode);
+
+            } else {
+
+                room.hostId = room.players[0].id;
+
+                room.game.phase = "waiting";
+                room.game.round = 1;
+                room.game.turnIndex = 0;
+                room.game.activePlayerId = null;
+                room.game.remainingSeconds = 0;
+
+                updateRoom(room);
             }
         }
     });
 });
 
-// Start server
 const PORT = 3000;
 
 httpServer.listen(PORT, () => {

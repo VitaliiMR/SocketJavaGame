@@ -7,14 +7,25 @@ interface Player {
     name: string;
 }
 
-interface Room {
-    code: string;
-    players: Player[];
+interface GameState {
+    phase: "waiting" | "countdown" | "playing";
+    round: number;
+    turnIndex: number;
+    activePlayerId: string | null;
+    remainingSeconds: number;
 }
 
-// Main application interface
+interface Room {
+    code: string;
+    hostId: string;
+    players: Player[];
+    game: GameState;
+}
+
+// Build application
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     <main class="container">
+
         <header class="header">
             <h1>FLAG<span>BATTLE</span></h1>
             <p>THE ULTIMATE FLAG GUESSING DUEL</p>
@@ -32,30 +43,18 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
             </p>
 
             <label for="player-name">Your username</label>
-            <input
-                id="player-name"
-                type="text"
-                maxlength="20"
-                placeholder="Enter your name..."
-                autocomplete="off"
-            />
+            <input id="player-name" type="text"
+                maxlength="20" placeholder="Enter your name...">
 
             <button id="create-room" class="primary-button">
                 Create Room
             </button>
 
-            <div class="separator">
-                <span>OR</span>
-            </div>
+            <div class="separator"><span>OR</span></div>
 
             <label for="room-code">Room code</label>
-            <input
-                id="room-code"
-                type="text"
-                maxlength="6"
-                placeholder="Enter 6-character code"
-                autocomplete="off"
-            />
+            <input id="room-code" type="text"
+                maxlength="6" placeholder="Enter 6-character code">
 
             <button id="join-room" class="secondary-button">
                 Join Room
@@ -65,7 +64,11 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         </section>
 
         <section id="room-panel" class="panel" hidden>
-            <h2>Waiting Room</h2>
+
+            <div class="room-heading">
+                <h2>Game Lobby</h2>
+                <span id="room-phase" class="game-badge">WAITING</span>
+            </div>
 
             <p class="description">
                 Share this code with your opponent.
@@ -86,14 +89,45 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
                 Waiting for another player...
             </p>
 
-            <button id="leave-room" class="secondary-button">
+            <button id="start-game" class="primary-button" hidden>
+                START GAME
+            </button>
+
+            <section id="game-screen" hidden>
+
+                <div class="game-divider"></div>
+
+                <div class="round-info">
+                    <span>ROUND</span>
+                    <strong id="round-number">1</strong>
+                </div>
+
+                <div id="game-message" class="game-message">
+                    Get ready!
+                </div>
+
+                <div id="game-timer" class="game-timer">
+                    30
+                </div>
+
+                <p id="turn-description" class="turn-description">
+                    Waiting for game...
+                </p>
+
+                <div class="scoreboard" id="scoreboard"></div>
+
+            </section>
+
+            <button id="leave-room" class="secondary-button leave-button">
                 Leave Room
             </button>
+
         </section>
 
         <footer>
             <p>FLAGBATTLE &copy; 2026</p>
         </footer>
+
     </main>
 `;
 
@@ -103,12 +137,6 @@ const playerNameInput =
 
 const roomCodeInput =
     document.querySelector<HTMLInputElement>("#room-code")!;
-
-const createButton =
-    document.querySelector<HTMLButtonElement>("#create-room")!;
-
-const joinButton =
-    document.querySelector<HTMLButtonElement>("#join-room")!;
 
 const errorMessage =
     document.querySelector<HTMLParagraphElement>("#error-message")!;
@@ -126,7 +154,31 @@ const playerList =
     document.querySelector<HTMLDivElement>("#player-list")!;
 
 const roomStatus =
-    document.querySelector<HTMLParagraphElement>("#room-status")!;
+    document.querySelector<HTMLElement>("#room-status")!;
+
+const startButton =
+    document.querySelector<HTMLButtonElement>("#start-game")!;
+
+const gameScreen =
+    document.querySelector<HTMLElement>("#game-screen")!;
+
+const gameMessage =
+    document.querySelector<HTMLElement>("#game-message")!;
+
+const gameTimer =
+    document.querySelector<HTMLElement>("#game-timer")!;
+
+const roundNumber =
+    document.querySelector<HTMLElement>("#round-number")!;
+
+const turnDescription =
+    document.querySelector<HTMLElement>("#turn-description")!;
+
+const scoreboard =
+    document.querySelector<HTMLElement>("#scoreboard")!;
+
+const roomPhase =
+    document.querySelector<HTMLElement>("#room-phase")!;
 
 const connectionStatus =
     document.querySelector<HTMLElement>("#connection-status")!;
@@ -147,7 +199,7 @@ const showError = (message: string): void => {
     errorMessage.textContent = message;
 };
 
-// Update connection status
+// Connection status
 const updateConnectionStatus = (connected: boolean): void => {
     connectionStatus.textContent = connected
         ? "Connected to server"
@@ -156,8 +208,105 @@ const updateConnectionStatus = (connected: boolean): void => {
     connectionIndicator.classList.toggle("online", connected);
 };
 
-// Render room information
+// Render players
+const renderPlayers = (room: Room): void => {
+
+    playerList.innerHTML = "";
+
+    room.players.forEach((player, index) => {
+
+        const card = document.createElement("div");
+        card.className = "player-card";
+
+        const name = document.createElement("span");
+        name.textContent = player.name;
+
+        const role = document.createElement("span");
+        role.className = "player-role";
+
+        role.textContent = index === 0 ? "HOST" : "PLAYER 2";
+
+        card.append(name, role);
+
+        playerList.appendChild(card);
+    });
+};
+
+// Render scoreboard
+const renderScoreboard = (room: Room): void => {
+
+    scoreboard.innerHTML = "";
+
+    room.players.forEach((player, index) => {
+
+        const card = document.createElement("div");
+        card.className = "score-card";
+
+        const name = document.createElement("strong");
+        name.textContent = player.name;
+
+        const score = document.createElement("span");
+        score.textContent = "0";
+
+        card.append(name, score);
+
+        if (player.id === room.game.activePlayerId) {
+            card.classList.add("active-player");
+        }
+
+        scoreboard.appendChild(card);
+    });
+};
+
+// Render game
+const renderGame = (room: Room): void => {
+
+    const game = room.game;
+
+    roundNumber.textContent = String(game.round);
+    gameTimer.textContent = String(game.remainingSeconds);
+
+    gameScreen.hidden = game.phase === "waiting";
+
+    if (game.phase === "waiting") {
+        gameMessage.textContent = "Waiting for players...";
+        return;
+    }
+
+    if (game.phase === "countdown") {
+
+        gameMessage.textContent =
+            game.remainingSeconds > 0
+                ? "GET READY!"
+                : "STARTING...";
+
+        gameTimer.textContent = String(game.remainingSeconds);
+        turnDescription.textContent = "The next round is about to begin.";
+
+    } else {
+
+        const activePlayer = room.players.find(
+            player => player.id === game.activePlayerId
+        );
+
+        gameMessage.textContent = activePlayer
+            ? `${activePlayer.name}'s turn`
+            : "Game in progress";
+
+        const isMyTurn = game.activePlayerId === socket.id;
+
+        turnDescription.textContent = isMyTurn
+            ? "It's your turn!"
+            : "Your opponent is playing.";
+
+    }
+
+    renderScoreboard(room);
+};
+
+// Render entire room
 const renderRoom = (room: Room): void => {
+
     currentRoom = room;
 
     menu.hidden = true;
@@ -165,75 +314,79 @@ const renderRoom = (room: Room): void => {
 
     roomCodeDisplay.textContent = room.code;
 
-    // Clear previous player list
-    playerList.innerHTML = "";
+    renderPlayers(room);
+    renderGame(room);
 
-    room.players.forEach((player, index) => {
-        const playerCard = document.createElement("div");
+    const isHost = socket.id === room.hostId;
+    const hasTwoPlayers = room.players.length === 2;
+    const isWaiting = room.game.phase === "waiting";
 
-        playerCard.className = "player-card";
+    startButton.hidden = !isHost || !isWaiting;
+    startButton.disabled = !hasTwoPlayers;
 
-        const playerName = document.createElement("span");
-        playerName.textContent = player.name;
+    roomPhase.textContent = room.game.phase.toUpperCase();
 
-        const playerRole = document.createElement("span");
-        playerRole.className = "player-role";
-        playerRole.textContent = index === 0 ? "HOST" : "PLAYER 2";
-
-        playerCard.append(playerName, playerRole);
-        playerList.appendChild(playerCard);
-    });
-
-    roomStatus.textContent = room.players.length === 2
-        ? "Both players connected! Ready for battle."
+    roomStatus.textContent = hasTwoPlayers
+        ? "Both players connected!"
         : "Waiting for another player...";
 };
 
 // CREATE ROOM
-createButton.addEventListener("click", () => {
-    const playerName = getPlayerName();
+document.querySelector("#create-room")!
+    .addEventListener("click", () => {
 
-    if (!playerName) {
-        showError("Please enter your username!");
-        return;
-    }
+        const playerName = getPlayerName();
 
-    if (!socket.connected) {
-        showError("Not connected to the server!");
-        return;
-    }
+        if (!playerName) {
+            showError("Please enter your username!");
+            return;
+        }
 
-    showError("");
+        if (!socket.connected) {
+            showError("Not connected to server!");
+            return;
+        }
 
-    socket.emit("create-room", playerName);
-});
+        showError("");
+        socket.emit("create-room", playerName);
+    });
 
 // JOIN ROOM
-joinButton.addEventListener("click", () => {
-    const playerName = getPlayerName();
-    const roomCode = roomCodeInput.value.trim().toUpperCase();
+document.querySelector("#join-room")!
+    .addEventListener("click", () => {
 
-    if (!playerName) {
-        showError("Please enter your username!");
-        return;
-    }
+        const playerName = getPlayerName();
+        const roomCode = roomCodeInput.value.trim().toUpperCase();
 
-    if (roomCode.length !== 6) {
-        showError("Room code must contain 6 characters!");
-        return;
-    }
+        if (!playerName) {
+            showError("Please enter your username!");
+            return;
+        }
 
-    if (!socket.connected) {
-        showError("Not connected to the server!");
-        return;
-    }
+        if (roomCode.length !== 6) {
+            showError("Room code must contain 6 characters!");
+            return;
+        }
 
-    showError("");
+        if (!socket.connected) {
+            showError("Not connected to server!");
+            return;
+        }
 
-    socket.emit("join-room", {
-        roomCode,
-        playerName
+        showError("");
+
+        socket.emit("join-room", {
+            roomCode,
+            playerName
+        });
     });
+
+// START GAME
+startButton.addEventListener("click", () => {
+
+    if (!currentRoom) return;
+
+    socket.emit("start-game", currentRoom.code);
 });
 
 // ROOM UPDATED
@@ -247,20 +400,23 @@ socket.on("room-error", (message: string) => {
 });
 
 // COPY ROOM CODE
-document.querySelector<HTMLButtonElement>("#copy-code")!
+document.querySelector("#copy-code")!
     .addEventListener("click", async () => {
+
         if (!currentRoom) return;
 
         try {
             await navigator.clipboard.writeText(currentRoom.code);
+
             document.querySelector("#copy-code")!.textContent = "Copied!";
+
         } catch {
-            showError("Could not copy room code. Copy it manually.");
+            showError("Could not copy room code.");
         }
     });
 
 // LEAVE ROOM
-document.querySelector<HTMLButtonElement>("#leave-room")!
+document.querySelector("#leave-room")!
     .addEventListener("click", () => {
         window.location.reload();
     });
